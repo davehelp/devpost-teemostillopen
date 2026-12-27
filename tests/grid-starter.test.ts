@@ -64,7 +64,7 @@ describe("missing GRID data fallback", () => {
     expect(cliff?.source).toBe("sample");
     expect(cliff?.players.length).toBe(5);
 
-    const status = await (await statusGET()).json();
+    const status = await (await statusGET(new Request("http://localhost/api/status"))).json();
     expect(status.gridStarterLoaded).toBe(false);
     expect(status.dataSource).toBe("sample");
     const replay = await replayGET(new Request("http://localhost/api/grid/series/1"), {
@@ -205,7 +205,7 @@ describe.skipIf(!hasRealData)("official GRID starter dataset", () => {
 
   it("serves the GRID API routes", async () => {
     useRealData();
-    const status = await (await statusGET()).json();
+    const status = await (await statusGET(new Request("http://localhost/api/status"))).json();
     expect(status.dataSource).toBe("grid-starter");
     expect(status.gridStarterLoaded).toBe(true);
     expect(status.cloud9Series).toBe(53);

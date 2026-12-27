@@ -106,6 +106,8 @@ export interface ProSeriesReplay {
 export interface GridStatus {
   dataSource: "grid-starter" | "grid-live" | "sample";
   gridStarterLoaded: boolean;
+  gridAccessMode?: "open" | "judge-gated" | "sample";
+  gridAuthorized?: boolean;
   teams?: number;
   series?: number;
   games?: number;

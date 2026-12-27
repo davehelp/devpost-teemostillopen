@@ -1,8 +1,11 @@
+import { gridAccessDenied } from "@/lib/grid-auth";
 import { isGridStarterLoaded, listProSeries } from "@/lib/grid-starter";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const denied = gridAccessDenied(request);
+  if (denied) return denied;
   const url = new URL(request.url);
   const teamId = url.searchParams.get("teamId") || undefined;
   const event = url.searchParams.get("event") || undefined;

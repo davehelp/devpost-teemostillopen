@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { RoleIcon } from "./RoleIcon";
+import { gridFetch } from "./judgeAccess";
+import type { ReactNode } from "react";
 import {
   CLOUD9_KIA_TEAM_ID,
   pct,
@@ -103,10 +105,18 @@ function TeamColumn({ cliff, other }: { cliff: TeamComfortCliff | null; other: T
 export function ComfortCliffPanel({
   teams,
   loaded,
+  judgeCode = "",
+  locked = false,
+  lockNotice,
+  signalCheck,
   onUseForDraftDebt,
 }: {
   teams: GridTeamSummary[];
   loaded: boolean;
+  judgeCode?: string;
+  locked?: boolean;
+  lockNotice?: ReactNode;
+  signalCheck?: ReactNode;
   onUseForDraftDebt?: (teamId: string, opponentId: string) => void;
 }) {
   const [teamId, setTeamId] = useState(CLOUD9_KIA_TEAM_ID);
@@ -123,8 +133,9 @@ export function ComfortCliffPanel({
   }, [teams, opponentId]);
 
   useEffect(() => {
+    if (locked) return;
     let cancelled = false;
-    fetch("/api/grid/comfort-cliff?teamId=" + encodeURIComponent(teamId))
+    gridFetch("/api/grid/comfort-cliff?teamId=" + encodeURIComponent(teamId), judgeCode)
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("Comfort Cliff unavailable"))))
       .then((payload: TeamComfortCliff) => {
         if (!cancelled) setTeam(payload);
@@ -135,12 +146,12 @@ export function ComfortCliffPanel({
     return () => {
       cancelled = true;
     };
-  }, [teamId]);
+  }, [teamId, judgeCode, locked]);
 
   useEffect(() => {
-    if (!opponentId) return;
+    if (!opponentId || locked) return;
     let cancelled = false;
-    fetch("/api/grid/comfort-cliff?teamId=" + encodeURIComponent(opponentId))
+    gridFetch("/api/grid/comfort-cliff?teamId=" + encodeURIComponent(opponentId), judgeCode)
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("Comfort Cliff unavailable"))))
       .then((payload: TeamComfortCliff) => {
         if (!cancelled) setOpponent(payload);
@@ -149,7 +160,7 @@ export function ComfortCliffPanel({
     return () => {
       cancelled = true;
     };
-  }, [opponentId]);
+  }, [opponentId, judgeCode, locked]);
 
   const options = teams.length
     ? teams
@@ -159,6 +170,23 @@ export function ComfortCliffPanel({
         { teamId: "harbor-kings", name: "Harbor Kings (sample)" },
         { teamId: "iron-vale", name: "Iron Vale (sample)" },
       ];
+
+  if (locked) {
+    return (
+      <main className="cliff-layout">
+        {lockNotice}
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Comfort Cliff Scouting</h2>
+            <p>
+              Player-level Top 3 comfort versus picks 4+ on the official GRID starter dataset. Unlock with the judge access code above to
+              compare real pro teams such as Cloud9 Kia against their opponents.
+            </p>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="cliff-layout">
@@ -201,6 +229,7 @@ export function ComfortCliffPanel({
         </div>
         {error && <p className="banner error">{error}</p>}
       </section>
+      {signalCheck}
       <div className="cliff-compare">
         <TeamColumn cliff={team} other={opponent} />
         <TeamColumn cliff={opponent} other={team} />

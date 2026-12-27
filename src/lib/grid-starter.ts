@@ -990,3 +990,153 @@ export function listGridEvents(): string[] {
   }
   return [...events].sort();
 }
+
+// ---------------------------------------------------------------- empirical signal check
+
+export interface SignalCheckBucket {
+  teamGames: number;
+  wins: number;
+  winRate: number | null;
+}
+
+export interface EmpiricalSignalCheck {
+  source: "grid-starter" | "sample";
+  loaded: boolean;
+  definition: string;
+  gamesConsidered: number;
+  seriesConsidered: number;
+  decidedGames: number;
+  decidedSeries: number;
+  tiedGames: number;
+  advantage: SignalCheckBucket;
+  disadvantage: SignalCheckBucket;
+  byGameNumber: Array<{ gameNumber: number; decidedGames: number; advantageWins: number; advantageWinRate: number | null; tiedGames: number }>;
+  verdict: string;
+}
+
+const SIGNAL_DEFINITION =
+  "For every valid pro game from Game 3 onward, each team's Comfort Reserve is the number of its 5 players' Top 3 comfort picks " +
+  "(most-played champions in the dataset) not yet Fearless-locked by picks in earlier games of the same series. " +
+  "A team holds a Comfort Reserve Advantage when its reserve is strictly larger than the opponent's.";
+
+function pct1(wins: number, n: number): number | null {
+  return n ? Math.round((wins / n) * 1000) / 10 : null;
+}
+
+/** Deterministic empirical check over real GRID games (Game 3+). Returns loaded=false when GRID data is missing. */
+export function computeEmpiricalSignalCheck(): EmpiricalSignalCheck {
+  const index = loadIndex();
+  const empty: EmpiricalSignalCheck = {
+    source: "sample",
+    loaded: false,
+    definition: SIGNAL_DEFINITION,
+    gamesConsidered: 0,
+    seriesConsidered: 0,
+    decidedGames: 0,
+    decidedSeries: 0,
+    tiedGames: 0,
+    advantage: { teamGames: 0, wins: 0, winRate: null },
+    disadvantage: { teamGames: 0, wins: 0, winRate: null },
+    byGameNumber: [],
+    verdict: "GRID starter dataset not loaded.",
+  };
+  if (!index) return empty;
+
+  // Player Top 3 comfort picks, ranked exactly like Comfort Cliff (games, then win rate, then name).
+  const top3ByPlayer = new Map<string, string[]>();
+  for (const [playerId, picks] of index.picksByPlayer) {
+    const counts = new Map<string, { games: number; wins: number }>();
+    for (const pick of picks) {
+      const game = index.games.get(pick.gameId);
+      const entry = counts.get(pick.championId) ?? { games: 0, wins: 0 };
+      entry.games++;
+      if (game && game.winnerTeamId === pick.teamId) entry.wins++;
+      counts.set(pick.championId, entry);
+    }
+    const ranked = [...counts.entries()].sort(
+      (a, b) =>
+        b[1].games - a[1].games ||
+        b[1].wins / b[1].games - a[1].wins / a[1].games ||
+        (index.championNames.get(a[0]) ?? a[0]).localeCompare(index.championNames.get(b[0]) ?? b[0]),
+    );
+    top3ByPlayer.set(playerId, ranked.slice(0, 3).map(([championId]) => championId));
+  }
+
+  let gamesConsidered = 0;
+  let decidedGames = 0;
+  let tiedGames = 0;
+  let advantageWins = 0;
+  const seriesConsidered = new Set<string>();
+  const decidedSeries = new Set<string>();
+  const perGame = new Map<number, { decidedGames: number; advantageWins: number; tiedGames: number }>();
+
+  for (const [seriesId, list] of index.gamesBySeries) {
+    for (const game of list) {
+      if (game.gameNumber < 3) continue;
+      gamesConsidered++;
+      seriesConsidered.add(seriesId);
+      const locked = new Set<string>();
+      for (const prior of list) {
+        if (prior.gameNumber >= game.gameNumber) continue;
+        for (const pick of index.picksByGame.get(prior.gameId) ?? []) locked.add(pick.championId);
+      }
+      const reserve = new Map<string, number>();
+      for (const pick of index.picksByGame.get(game.gameId) ?? []) {
+        let count = reserve.get(pick.teamId) ?? 0;
+        for (const championId of top3ByPlayer.get(pick.playerId) ?? []) if (!locked.has(championId)) count++;
+        reserve.set(pick.teamId, count);
+      }
+      const blue = reserve.get(game.blueTeamId) ?? 0;
+      const red = reserve.get(game.redTeamId) ?? 0;
+      const bucket = perGame.get(game.gameNumber) ?? { decidedGames: 0, advantageWins: 0, tiedGames: 0 };
+      perGame.set(game.gameNumber, bucket);
+      if (blue === red) {
+        tiedGames++;
+        bucket.tiedGames++;
+        continue;
+      }
+      const advantageTeam = blue > red ? game.blueTeamId : game.redTeamId;
+      decidedGames++;
+      decidedSeries.add(seriesId);
+      bucket.decidedGames++;
+      if (game.winnerTeamId === advantageTeam) {
+        advantageWins++;
+        bucket.advantageWins++;
+      }
+    }
+  }
+
+  const advantageRate = pct1(advantageWins, decidedGames);
+  const disadvantageWins = decidedGames - advantageWins;
+  const verdict =
+    decidedGames === 0
+      ? "No decided Game 3+ comparisons in the dataset."
+      : Math.abs((advantageRate ?? 50) - 50) < 3
+        ? "Comfort reserve alone is close to a coin flip in Games 3–5: the edge is small, so Draft Debt should be read together with matchups, side and execution."
+        : (advantageRate ?? 0) > 50
+          ? "Teams holding more remaining Top 3 comfort picks won more often in Games 3–5."
+          : "Teams holding more remaining Top 3 comfort picks did not win more often in Games 3–5.";
+
+  return {
+    source: "grid-starter",
+    loaded: true,
+    definition: SIGNAL_DEFINITION,
+    gamesConsidered,
+    seriesConsidered: seriesConsidered.size,
+    decidedGames,
+    decidedSeries: decidedSeries.size,
+    tiedGames,
+    advantage: { teamGames: decidedGames, wins: advantageWins, winRate: advantageRate },
+    disadvantage: { teamGames: decidedGames, wins: disadvantageWins, winRate: pct1(disadvantageWins, decidedGames) },
+    byGameNumber: [...perGame.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([gameNumber, bucket]) => ({
+        gameNumber,
+        decidedGames: bucket.decidedGames,
+        advantageWins: bucket.advantageWins,
+        advantageWinRate: pct1(bucket.advantageWins, bucket.decidedGames),
+        tiedGames: bucket.tiedGames,
+      })),
+    verdict,
+  };
+}

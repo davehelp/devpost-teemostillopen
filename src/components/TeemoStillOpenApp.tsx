@@ -8,6 +8,11 @@ import { WinRateSparkline } from "./WinRateSparkline";
 import { ComfortCliffPanel } from "./ComfortCliffPanel";
 import { DraftDebtPanel } from "./DraftDebtPanel";
 import { SeriesReplayPanel } from "./SeriesReplayPanel";
+import { JudgeAccessBar } from "./JudgeAccessBar";
+import { BlowgunEmblem } from "./BlowgunEmblem";
+import { SignalCheckCard } from "./SignalCheckCard";
+import { teemoStatus } from "@/lib/draft/teemoStatus";
+import { consumeJudgeCodeFromUrl, gridFetch, storeJudgeCode } from "./judgeAccess";
 import { CLOUD9_KIA_TEAM_ID, type GridStatus, type GridTeamSummary, type ProSeriesReplay, type TeamComfortCliff } from "./gridTypes";
 import { computeDraftDebt, teamPoolFromProfile, type TeamPool } from "@/lib/draft/draftDebt";
 import { forkReplayAtGame } from "@/lib/draft/replayFork";
@@ -130,6 +135,9 @@ export function TeemoStillOpenApp() {
   const [debtBluePoolId, setDebtBluePoolId] = useState(CLOUD9_KIA_TEAM_ID);
   const [debtRedPoolId, setDebtRedPoolId] = useState("");
   const [fork, setFork] = useState<ForkContext | null>(null);
+  const [judgeReady, setJudgeReady] = useState(false);
+  const [judgeCode, setJudgeCode] = useState("");
+  const [judgeMessage, setJudgeMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -150,13 +158,19 @@ export function TeemoStillOpenApp() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/status")
+    setJudgeCode(consumeJudgeCodeFromUrl());
+    setJudgeReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!judgeReady) return;
+    gridFetch("/api/status", judgeCode)
       .then((response) => response.json() as Promise<GridStatus>)
       .then((payload) => setGridStatus(payload))
       .catch(() => undefined);
-    fetch("/api/grid/teams")
-      .then((response) => response.json() as Promise<{ teams: GridTeamSummary[] }>)
-      .then((payload) => {
+    gridFetch("/api/grid/teams", judgeCode)
+      .then((response) => (response.ok ? response.json() : { teams: [] }))
+      .then((payload: { teams?: GridTeamSummary[] }) => {
         setGridTeams(payload.teams ?? []);
         const rival =
           (payload.teams ?? []).find((team) => team.teamId !== CLOUD9_KIA_TEAM_ID && /LYON/i.test(team.name)) ??
@@ -164,15 +178,16 @@ export function TeemoStillOpenApp() {
         if (rival) setDebtRedPoolId((current) => current || rival.teamId);
       })
       .catch(() => undefined);
-  }, []);
+  }, [judgeReady, judgeCode]);
 
   useEffect(() => {
+    if (!judgeReady) return;
     const ids = [debtBluePoolId, debtRedPoolId].filter((id) => id && !cliffCache[id]);
     if (ids.length === 0) return;
     let cancelled = false;
     Promise.all(
       ids.map((id) =>
-        fetch("/api/grid/comfort-cliff?teamId=" + encodeURIComponent(id))
+        gridFetch("/api/grid/comfort-cliff?teamId=" + encodeURIComponent(id), judgeCode)
           .then((response) => (response.ok ? (response.json() as Promise<TeamComfortCliff>) : null))
           .catch(() => null),
       ),
@@ -190,7 +205,7 @@ export function TeemoStillOpenApp() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debtBluePoolId, debtRedPoolId]);
+  }, [debtBluePoolId, debtRedPoolId, judgeReady, judgeCode]);
 
   useEffect(() => {
     if (!dataset || view !== "draft") return;
@@ -304,6 +319,40 @@ export function TeemoStillOpenApp() {
     );
   }
 
+  const teemo = teemoStatus(series, dataset?.champions ?? []);
+
+  const gridLocked = gridStatus?.gridAccessMode === "judge-gated" && !gridStatus.gridAuthorized;
+  const gridJudgeUnlocked = gridStatus?.gridAccessMode === "judge-gated" && Boolean(gridStatus.gridAuthorized);
+
+  async function unlockJudgeAccess(code: string): Promise<boolean> {
+    try {
+      const response = await gridFetch("/api/status", code);
+      const payload = (await response.json()) as GridStatus;
+      if (payload.gridAccessMode === "judge-gated" && !payload.gridAuthorized) {
+        setJudgeMessage("That judge access code is not valid.");
+        return false;
+      }
+      storeJudgeCode(code);
+      setCliffCache({});
+      setJudgeMessage(null);
+      setJudgeCode(code);
+      return true;
+    } catch {
+      setJudgeMessage("Could not verify the judge access code. Please retry.");
+      return false;
+    }
+  }
+
+  function lockJudgeAccess() {
+    storeJudgeCode("");
+    setCliffCache({});
+    setGridTeams([]);
+    setJudgeMessage(null);
+    setJudgeCode("");
+  }
+
+  const judgeBar = gridLocked ? <JudgeAccessBar onUnlock={unlockJudgeAccess} message={judgeMessage} /> : null;
+
   const sourceClass =
     dataset.meta.source === "grid" ? "badge live" : dataset.meta.source === "grid-fallback" ? "badge warn" : "badge sample";
 
@@ -311,7 +360,7 @@ export function TeemoStillOpenApp() {
     <div className="studio">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true" />
+          <BlowgunEmblem />
           <div>
             <p className="eyebrow">Fearless Draft &amp; Macro Scouting War Room — Because by Game 5, Teemo might actually be open.</p>
             <h1>TeemoStillOpen</h1>
@@ -319,11 +368,33 @@ export function TeemoStillOpenApp() {
         </div>
         <div className="topbar-meta">
           <span className={sourceClass}>{dataset.meta.sourceLabel}</span>
-          {gridStatus?.gridStarterLoaded && (
+          {gridStatus?.gridStarterLoaded && !gridLocked && !gridJudgeUnlocked && (
             <span className="badge live" title="Official GRID starter dataset: valid pro LoL series">
               GRID Starter · {gridStatus.series} series · {gridStatus.games} games · {gridStatus.cloud9Series} Cloud9 Kia
             </span>
           )}
+          {gridLocked && (
+            <span className="badge judge-locked" title="Official GRID data is judge-gated on this deployment. Public demo runs on the Sample Pro Dataset.">
+              🔒 GRID · Judge access
+            </span>
+          )}
+          {gridJudgeUnlocked && (
+            <>
+              <span className="badge judge-unlocked" title="Official GRID starter dataset unlocked with the judge access code">
+                Official GRID · Judge Unlocked · {gridStatus?.series} series · {gridStatus?.cloud9Series} Cloud9 Kia
+              </span>
+              <button type="button" className="judge-lock-btn" onClick={lockJudgeAccess} title="Forget the judge code in this tab">
+                Lock
+              </button>
+            </>
+          )}
+          <span
+            className={"badge teemo-status" + (teemo.locked ? " locked" : "")}
+            title="Champions still available: not Fearless-locked from earlier games and not banned or picked in the current game."
+            aria-live="polite"
+          >
+            {teemo.label}
+          </span>
           <span className="badge mute">Patch {dataset.meta.patchFocus}</span>
           <span className="badge mute">{seriesComplete ? "Series complete" : `Game ${series.gameNumber} / 5`}</span>
         </div>
@@ -665,6 +736,8 @@ export function TeemoStillOpenApp() {
             </article>
           </section>
 
+          {judgeBar}
+          <SignalCheckCard judgeCode={judgeCode} enabled={Boolean(gridStatus?.gridStarterLoaded) && !gridLocked} />
           {debtReport && (
             <DraftDebtPanel
               report={debtReport}
@@ -704,6 +777,10 @@ export function TeemoStillOpenApp() {
         <ComfortCliffPanel
           teams={gridTeams}
           loaded={Boolean(gridStatus?.gridStarterLoaded)}
+          judgeCode={judgeCode}
+          locked={gridLocked}
+          lockNotice={judgeBar}
+          signalCheck={<SignalCheckCard judgeCode={judgeCode} enabled={Boolean(gridStatus?.gridStarterLoaded) && !gridLocked} />}
           onUseForDraftDebt={(teamId, opponentId) => {
             setDebtBluePoolId(teamId);
             if (opponentId) setDebtRedPoolId(opponentId);
@@ -712,7 +789,14 @@ export function TeemoStillOpenApp() {
         />
       )}
 
-      {view === "replay" && <SeriesReplayPanel teams={gridTeams} loaded={Boolean(gridStatus?.gridStarterLoaded)} onFork={handleFork} />}
+      {view === "replay" && <SeriesReplayPanel
+          teams={gridTeams}
+          loaded={Boolean(gridStatus?.gridStarterLoaded)}
+          judgeCode={judgeCode}
+          locked={gridLocked}
+          lockNotice={judgeBar}
+          onFork={handleFork}
+        />}
 
       {view === "scout" && (
         <main className="scout-layout">

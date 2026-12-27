@@ -59,6 +59,23 @@ npm run sync:grid-data   # downloads the 7 CSVs into .grid-data/ (or $GRID_DATA_
 
 **GRID data is licensed for the hackathon and must never be committed.** `.grid-data/`, `*.zst` and `*.jsonl` are git-ignored. If the data directory is missing, the app does not crash: it falls back to the Sample Pro Dataset and the replay tab explains how to sync.
 
+#### Optional judge access code (`GRID_JUDGE_CODE`)
+
+The GRID starter dataset license allows public demos to show only small excerpts. A public deployment can therefore protect every `/api/grid/*` route behind a judge access code:
+
+| `GRID_JUDGE_CODE` | Mode (`gridAccessMode`) | Behaviour |
+| --- | --- | --- |
+| unset or empty | `open` | Default for local development and for judges who clone the repo and run `npm run sync:grid-data`: no code needed. |
+| set to a secret value | `judge-gated` | `/api/grid/*` (teams, comfort-cliff, series, series/{id}, signal-check) returns HTTP `401` unless the request carries the code in the `x-judge-code` header or the `?judge=` query parameter. Comparison is constant-time. |
+
+In the UI, a judge-gated deployment shows a compact **Judge Access — Official GRID Dataset** bar and a lock badge; the public view keeps working on the Sample Pro Dataset. Judges can type the code in the bar or open the app with `?judge=<code>`: the code is kept in `sessionStorage` for that tab and removed from the address bar. `GET /api/status` reports `gridAccessMode` (`open`, `judge-gated` or `sample`) and `gridAuthorized`.
+
+Set `GRID_JUDGE_CODE` only in the server environment. Never commit the real code.
+
+### Empirical Signal Check (GRID Pro Games 3–5)
+
+`GET /api/grid/signal-check` runs a deterministic check on the real GRID games: for every valid game from Game 3 onward, each team's *Comfort Reserve* is the number of its 5 players' Top 3 comfort picks not yet Fearless-locked by earlier games of the same series. It compares the win rate of teams with a strictly larger reserve (Comfort Reserve Advantage) against the others, with exact sample sizes. The result is shown as measured, even when the edge is small.
+
 The GRID metadata tables list each player's champion per game but not bans, so replayed prior games have empty ban slots. Bans never create Fearless lockouts. Player roles are inferred from the champions each player played.
 
 ### GRID Esports adapter
@@ -75,12 +92,13 @@ The key stays on the server. It is never exposed to the browser.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/status` | `dataSource` (`grid-starter`, `grid-live` or `sample`), `gridStarterLoaded`, and counts (`teams`, `series`, `games`, `picks`, `cloud9Series`) |
+| `GET /api/status` | `dataSource` (`grid-starter`, `grid-live` or `sample`), `gridStarterLoaded`, `gridAccessMode`, `gridAuthorized`, and counts (`teams`, `series`, `games`, `picks`, `cloud9Series`) |
 | `GET /api/dataset` | Draft and scouting dataset, plus GRID champions missing from the bundled list |
 | `GET /api/grid/teams?search=` | Pro LoL teams, Cloud9 Kia first |
 | `GET /api/grid/comfort-cliff?teamId=47351` | Comfort Cliff analysis for a team |
 | `GET /api/grid/series?teamId=47351&limit=25&event=&search=` | Real pro series list |
 | `GET /api/grid/series/{seriesId}` | Game-by-game replay payload |
+| `GET /api/grid/signal-check` | Empirical Signal Check on real GRID games from Game 3 onward |
 | `GET /healthz` | Health check |
 
 ## Visual system

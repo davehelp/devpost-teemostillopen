@@ -25,13 +25,22 @@ function PickList({ picks, side }: { picks: ReplayPick[]; side: "blue" | "red" }
   );
 }
 
+import { gridFetch } from "./judgeAccess";
+import type { ReactNode } from "react";
+
 export function SeriesReplayPanel({
   teams,
   loaded,
+  judgeCode = "",
+  locked = false,
+  lockNotice,
   onFork,
 }: {
   teams: GridTeamSummary[];
   loaded: boolean;
+  judgeCode?: string;
+  locked?: boolean;
+  lockNotice?: ReactNode;
   onFork: (replay: ProSeriesReplay, fromGame: number) => void;
 }) {
   const [teamId, setTeamId] = useState(CLOUD9_KIA_TEAM_ID);
@@ -45,20 +54,22 @@ export function SeriesReplayPanel({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/grid/teams")
+    if (locked) return;
+    gridFetch("/api/grid/teams", judgeCode)
       .then((response) => response.json())
       .then((payload: { events?: string[] }) => setEvents(payload.events ?? []))
       .catch(() => undefined);
-  }, []);
+  }, [judgeCode, locked]);
 
   useEffect(() => {
+    if (locked) return;
     const params = new URLSearchParams();
     if (teamId) params.set("teamId", teamId);
     if (event) params.set("event", event);
     if (search) params.set("search", search);
     params.set("limit", "40");
     let cancelled = false;
-    fetch("/api/grid/series?" + params.toString())
+    gridFetch("/api/grid/series?" + params.toString(), judgeCode)
       .then((response) => response.json())
       .then((payload: { total: number; series: ProSeriesSummary[] }) => {
         if (cancelled) return;
@@ -72,15 +83,15 @@ export function SeriesReplayPanel({
     return () => {
       cancelled = true;
     };
-  }, [teamId, event, search]);
+  }, [teamId, event, search, judgeCode, locked]);
 
   useEffect(() => {
-    if (!selectedId) {
+    if (!selectedId || locked) {
       setReplay(null);
       return;
     }
     let cancelled = false;
-    fetch("/api/grid/series/" + encodeURIComponent(selectedId))
+    gridFetch("/api/grid/series/" + encodeURIComponent(selectedId), judgeCode)
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("Replay unavailable"))))
       .then((payload: ProSeriesReplay) => {
         if (!cancelled) setReplay(payload);
@@ -91,7 +102,22 @@ export function SeriesReplayPanel({
     return () => {
       cancelled = true;
     };
-  }, [selectedId]);
+  }, [selectedId, judgeCode, locked]);
+
+  if (locked) {
+    return (
+      <main className="replay-layout">
+        {lockNotice}
+        <section className="panel">
+          <h2>Real Pro Series What-If Replay</h2>
+          <p>
+            Unlock with the judge access code above to browse real pro series (Cloud9 Kia first), inspect every game&apos;s picks and fork a
+            What-If from any game.
+          </p>
+        </section>
+      </main>
+    );
+  }
 
   if (!loaded) {
     return (

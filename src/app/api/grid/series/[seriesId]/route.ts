@@ -1,8 +1,11 @@
+import { gridAccessDenied } from "@/lib/grid-auth";
 import { getProSeriesReplay, isGridStarterLoaded } from "@/lib/grid-starter";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_request: Request, context: { params: Promise<{ seriesId: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ seriesId: string }> }) {
+  const denied = gridAccessDenied(request);
+  if (denied) return denied;
   const { seriesId } = await context.params;
   if (!isGridStarterLoaded()) {
     return Response.json(

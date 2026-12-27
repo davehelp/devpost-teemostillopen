@@ -329,3 +329,27 @@ td:nth-child(2) { white-space: nowrap; }
   .cliff-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .replay-sides { grid-template-columns: 1fr; }
 }
+
+/* Judge access gate for the official GRID dataset */
+.judge-bar { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 0 0 14px; padding: 12px 16px; border-radius: 14px; border: 1px solid rgba(251, 191, 36, 0.35); background: linear-gradient(135deg, rgba(251, 191, 36, 0.10), rgba(56, 189, 248, 0.06)); }
+.judge-bar-copy { flex: 1 1 380px; }
+.judge-bar-copy strong { display: block; margin-bottom: 4px; }
+.judge-bar-copy p { margin: 0; color: var(--muted); font-size: 0.88rem; }
+.judge-bar-copy .judge-bar-error { margin-top: 6px; color: var(--rose); }
+.judge-bar-form { display: flex; gap: 8px; align-items: center; }
+.judge-bar-form input { background: rgba(8, 14, 26, 0.7); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 200px; color: inherit; }
+.badge.judge-locked { background: rgba(251, 191, 36, 0.16); color: var(--amber); }
+.badge.judge-unlocked { background: rgba(52, 211, 153, 0.16); color: var(--emerald); }
+.judge-lock-btn { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 2px 10px; font-size: 0.76rem; cursor: pointer; }
+.judge-lock-btn:hover { color: var(--text); border-color: var(--sky); }
+.brand-emblem { flex: none; border-radius: 14px; box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25), 0 6px 18px rgba(0, 0, 0, 0.35); }
+.badge.teemo-status { background: rgba(52, 211, 153, 0.16); color: var(--emerald); border: 1px solid rgba(52, 211, 153, 0.35); font-weight: 600; }
+.badge.teemo-status.locked { background: rgba(251, 113, 133, 0.16); color: var(--rose); border-color: rgba(251, 113, 133, 0.4); }
+.signal-check { margin: 0 0 14px; }
+.signal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.signal-stat { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(8, 14, 26, 0.55); }
+.signal-stat strong { font-family: var(--font-display), sans-serif; font-size: 1.6rem; }
+.signal-stat.advantage strong { color: var(--emerald); }
+.signal-stat small { color: var(--muted); }
+.signal-by-game, .signal-verdict { margin: 10px 0 0; font-size: 0.88rem; }
+@media (max-width: 720px) { .signal-grid { grid-template-columns: 1fr; } }
