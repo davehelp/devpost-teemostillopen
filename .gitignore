@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# next
+.next/
+out/
+
+# env
+.env
+.env.local
+.env.*.local
+
+# debug / os
+npm-debug.log*
+.DS_Store
+*.tsbuildinfo
+
+# test
+coverage/
+
+# Sky's The Limit 2026 GRID starter data: licensed, must not be committed
+.grid-data/
+*.zst
+*.jsonl
